@@ -881,9 +881,21 @@ fn disk_space(p: &Path) -> Option<(u64, u64)> {
     Some((total, avail))
 }
 
-#[cfg(not(windows))]
+#[cfg(unix)]
+fn disk_space(p: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(p.as_os_str().as_bytes()).ok()?;
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(path.as_ptr(), &mut st) } != 0 {
+        return None;
+    }
+    let block = st.f_frsize as u64;
+    Some((st.f_blocks as u64 * block, st.f_bavail as u64 * block))
+}
+
+#[cfg(not(any(windows, unix)))]
 fn disk_space(_p: &Path) -> Option<(u64, u64)> {
-    None // ponytail: Windows only; add statvfs if the Linux/macOS build needs it
+    None
 }
 
 #[tauri::command]
@@ -1044,13 +1056,19 @@ fn set_settings(json: String, d: State<Drive>) -> Result<(), String> {
     fs::write(&d.settings_file, json).map_err(|e| e.to_string())
 }
 
-/// --root=<dir> override; release: the drive the exe runs from; debug: current folder.
+/// --root=<dir> override; release: the drive the exe runs from (Windows) or the home folder
+/// (Linux/macOS, where the app is installed system-wide and "/" would be the whole computer);
+/// debug: current folder.
 fn root_dir() -> PathBuf {
     if let Some(r) = std::env::args().find_map(|a| a.strip_prefix("--root=").map(PathBuf::from)) {
         return std::path::absolute(&r).unwrap_or(r);
     }
     if cfg!(debug_assertions) {
         return std::env::current_dir().unwrap();
+    }
+    #[cfg(not(windows))]
+    if let Some(home) = std::env::var_os("HOME") {
+        return PathBuf::from(home);
     }
     let exe = std::env::current_exe().unwrap();
     exe.ancestors().last().unwrap_or(&exe).to_path_buf()
@@ -1089,11 +1107,10 @@ fn install_minimize_hook(_window: WebviewWindow) {} // ponytail: Windows only; o
 
 fn main() {
     let root = root_dir();
-    // settings live next to the exe, so they travel with the flash drive
-    let settings_file = std::env::current_exe()
-        .ok()
-        .and_then(|e| e.parent().map(|p| p.join(".flashdrivehome.json")))
-        .unwrap_or_else(|| root.join(".flashdrivehome.json"));
+    // settings travel with the flash drive: next to the exe on Windows (it sits on the drive);
+    // elsewhere the exe is installed read-only for everyone, so in the root it shows instead
+    let next_to_exe = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join(".flashdrivehome.json")));
+    let settings_file = next_to_exe.filter(|_| cfg!(windows)).unwrap_or_else(|| root.join(".flashdrivehome.json"));
     let scope_root = root.clone();
     tauri::Builder::default()
         .manage(Drive {
@@ -1133,6 +1150,13 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn disk_space_reads_the_filesystem() {
+        let (total, avail) = disk_space(Path::new("/")).expect("statvfs on /");
+        assert!(total > 0 && avail <= total);
+    }
+
     use super::*;
 
     #[test]
