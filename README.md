@@ -34,6 +34,12 @@
 ออก release ใหม่: push tag เวอร์ชัน เช่น `git tag v0.4.0 && git push origin v0.4.0`
 (หรือกด Run workflow ในแท็บ Actions เพื่อได้ exe เป็น artifact โดยไม่สร้าง release)
 
+## Linux
+
+ใช้ใน [LDKTC](https://github.com/LDKTC/OS-Portable-Linux) (build จาก source ใน `build.sh`) บน Linux แอปสแกนโฟลเดอร์ home
+แทนทั้งไดรฟ์ (`--root=` ยังเปลี่ยนได้) และเก็บ `.flashdrivehome.json` ไว้ในโฟลเดอร์นั้น เพราะตัวโปรแกรมติดตั้งไว้ในที่ที่เขียนไม่ได้
+พื้นที่ไดรฟ์อ่านด้วย `statvfs` ส่วนไอคอนจริงของแอปและ thumbnail รูปยังมีแค่บน Windows (Linux ใช้ไอคอนตัวอักษรและรูปต้นฉบับ)
+
 ## พัฒนา
 
 ต้องมี Rust; บน Linux ต้องมี `libwebkit2gtk-4.1-dev`
